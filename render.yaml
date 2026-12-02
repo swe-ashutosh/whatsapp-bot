@@ -8,7 +8,7 @@ services:
     healthCheckPath: /health
     envVars:
       - key: APP_NAME
-        value: HisabDesk WhatsApp Gateway
+        value: WhatsApp Gateway
       - key: PORT
         value: 3000
       - key: API_KEY

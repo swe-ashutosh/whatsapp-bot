@@ -11,7 +11,7 @@ import { hashPassword, loadPersistedAuthMeta, savePersistedAuthMeta, verifyPassw
 const app = new Hono()
 
 // Universal Environment Variables
-const APP_NAME = process.env.APP_NAME || 'HisabDesk WhatsApp Gateway'
+const APP_NAME = process.env.APP_NAME || 'WhatsApp Gateway'
 const customAdmin = process.env.ADMIN_USER ? process.env.ADMIN_USER.toLowerCase().trim() : null
 const ALLOWED_USERS = [customAdmin, 'admin'].filter(Boolean)
 
@@ -158,8 +158,7 @@ app.get('/health', (c) => {
 // Public Config (App Name & Branding)
 app.get('/api/config', (c) => {
     return c.json({
-        appName: APP_NAME,
-        poweredBy: 'Jugaduji'
+        appName: APP_NAME
     })
 })
 
@@ -223,6 +222,22 @@ app.get('/api/check-auth', async (c) => {
     return c.json({ authenticated: false, appName: APP_NAME })
 })
 
+function validateStrongPassword(password) {
+    if (password.length < 8) {
+        return 'New password must be at least 8 characters.'
+    }
+    if (!/[A-Za-z]/.test(password)) {
+        return 'New password must include at least one letter.'
+    }
+    if (!/[0-9]/.test(password)) {
+        return 'New password must include at least one number.'
+    }
+    if (!/[^A-Za-z0-9]/.test(password)) {
+        return 'New password must include at least one special character.'
+    }
+    return null
+}
+
 // Change Admin Password (Persisted as scrypt hash in D1 or local storage)
 app.post('/api/change-password', async (c) => {
     await ensureAuthMetaLoaded()
@@ -242,8 +257,9 @@ app.post('/api/change-password', async (c) => {
         if (!isAdminPasswordValid(currentPassword)) {
             return c.json({ success: false, error: 'Current password is incorrect.' }, 401)
         }
-        if (newPassword.length < 6) {
-            return c.json({ success: false, error: 'New password must be at least 6 characters.' }, 400)
+        const validationError = validateStrongPassword(newPassword)
+        if (validationError) {
+            return c.json({ success: false, error: validationError }, 400)
         }
         if (newPassword === currentPassword) {
             return c.json({ success: false, error: 'New password must be different from current password.' }, 400)

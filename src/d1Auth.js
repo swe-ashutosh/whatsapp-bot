@@ -163,6 +163,14 @@ export async function useD1AuthState(client, sessionId = 'session-1', options = 
     const keysStore = parsedBlob.keys && typeof parsedBlob.keys === 'object' ? parsedBlob.keys : {}
     let authMeta = parsedBlob.auth && typeof parsedBlob.auth === 'object' ? parsedBlob.auth : {}
 
+    // If password was set locally before HisabDesk activation, carry it into the D1 blob
+    if (!authMeta.passwordHash) {
+        const localAuth = loadLocalAuthMeta(options.env || process.env)
+        if (localAuth?.passwordHash) {
+            authMeta = { ...authMeta, ...localAuth }
+        }
+    }
+
     let dirty = !blob?.creds
     let flushTimer = null
 
@@ -241,6 +249,33 @@ export async function useD1AuthState(client, sessionId = 'session-1', options = 
     }
 }
 
+function loadLocalAuthMeta(env = process.env) {
+    const authDir = env.AUTH_DIR || './auth_info_baileys'
+    const filePath = join(authDir, 'admin_auth.json')
+    try {
+        if (existsSync(filePath)) {
+            const parsed = JSON.parse(readFileSync(filePath, 'utf-8'))
+            if (parsed?.passwordHash) {
+                return {
+                    passwordHash: String(parsed.passwordHash),
+                    mustChangePassword: Boolean(parsed.mustChangePassword)
+                }
+            }
+        }
+    } catch { }
+    return null
+}
+
+function saveLocalAuthMeta(meta, env = process.env) {
+    const authDir = env.AUTH_DIR || './auth_info_baileys'
+    if (!existsSync(authDir)) mkdirSync(authDir, { recursive: true })
+    writeFileSync(
+        join(authDir, 'admin_auth.json'),
+        JSON.stringify({ ...meta, updatedAt: Date.now() }, null, 2),
+        'utf-8'
+    )
+}
+
 /**
  * Loads persisted password metadata from D1 single-blob or local fallback file.
  */
@@ -261,53 +296,43 @@ export async function loadPersistedAuthMeta(env = process.env, fetchImpl = fetch
         }
     }
 
-    const authDir = env.AUTH_DIR || './auth_info_baileys'
-    const filePath = join(authDir, 'admin_auth.json')
-    try {
-        if (existsSync(filePath)) {
-            const parsed = JSON.parse(readFileSync(filePath, 'utf-8'))
-            if (parsed?.passwordHash) {
-                return {
-                    passwordHash: String(parsed.passwordHash),
-                    mustChangePassword: Boolean(parsed.mustChangePassword)
-                }
-            }
-        }
-    } catch { }
-    return null
+    return loadLocalAuthMeta(env)
 }
 
 /**
- * Saves hashed admin password metadata to D1 single-blob (preserving existing blob) or local fallback file.
+ * Saves hashed admin password metadata to D1 single-blob (when activated) and local fallback file.
  */
 export async function savePersistedAuthMeta(meta, env = process.env, fetchImpl = fetch) {
+    saveLocalAuthMeta(meta, env)
+
     const sessionId = env.SESSION_ID || 'session-1'
     const d1Client = createD1Client(env, fetchImpl)
     if (d1Client) {
-        let existing = {}
         try {
-            existing = (await d1Client.get(sessionId)) || {}
-        } catch {
-            existing = {}
-        }
-        const nextBlob = {
-            ...existing,
-            auth: {
-                ...(existing.auth || {}),
-                ...meta,
-                updatedAt: Date.now()
+            let existing = {}
+            try {
+                existing = (await d1Client.get(sessionId)) || {}
+            } catch (e) {
+                if (e.code === 'REMOTE_DISABLED') {
+                    return { storage: 'local-file-pending-activation' }
+                }
+                existing = {}
             }
+            const nextBlob = {
+                ...existing,
+                auth: {
+                    ...(existing.auth || {}),
+                    ...meta,
+                    updatedAt: Date.now()
+                }
+            }
+            await d1Client.set(sessionId, nextBlob)
+            return { storage: d1Client.mode }
+        } catch (e) {
+            console.warn('[WhatsApp Auth] D1 password sync skipped (using local fallback):', e.message)
+            return { storage: 'local-file-pending-activation' }
         }
-        await d1Client.set(sessionId, nextBlob)
-        return { storage: d1Client.mode }
     }
 
-    const authDir = env.AUTH_DIR || './auth_info_baileys'
-    if (!existsSync(authDir)) mkdirSync(authDir, { recursive: true })
-    writeFileSync(
-        join(authDir, 'admin_auth.json'),
-        JSON.stringify({ ...meta, updatedAt: Date.now() }, null, 2),
-        'utf-8'
-    )
     return { storage: 'local-file' }
 }

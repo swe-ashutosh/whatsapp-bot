@@ -23,7 +23,7 @@ const {
     checkAntiBanLimits,
     resetAntiBanState
 } = await import('../src/whatsapp.js')
-const { createD1Client, useD1AuthState, hashPassword, verifyPassword } = await import('../src/d1Auth.js')
+const { createD1Client, useD1AuthState, hashPassword, verifyPassword, savePersistedAuthMeta } = await import('../src/d1Auth.js')
 
 test('GET /health returns 200 with healthy status and mustChangePassword flag', async () => {
     const res = await app.request('/health')
@@ -87,19 +87,21 @@ test('forceful password change blocks /status, /send-message, /logout until pass
         })
         assert.equal(samePassRes.status, 400)
 
-        // Reject short password
-        const shortPassRes = await app.request('/api/change-password', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-            body: JSON.stringify({ currentPassword: 'hisabdesk123', newPassword: '123' })
-        })
-        assert.equal(shortPassRes.status, 400)
+        // Reject weak passwords (too short, missing number, missing letter, missing special char)
+        for (const weak of ['123', 'Abc@12', 'abcdefgh', '12345678', 'Abcdefgh', 'Abcd1234', '1234567!']) {
+            const weakRes = await app.request('/api/change-password', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                body: JSON.stringify({ currentPassword: 'hisabdesk123', newPassword: weak })
+            })
+            assert.equal(weakRes.status, 400, `Expected 400 for weak password: ${weak}`)
+        }
 
         // Reject wrong current password
         const wrongCurRes = await app.request('/api/change-password', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-            body: JSON.stringify({ currentPassword: 'wrong', newPassword: 'new-strong-password' })
+            body: JSON.stringify({ currentPassword: 'wrong', newPassword: 'NewStrong@123' })
         })
         assert.equal(wrongCurRes.status, 401)
 
@@ -107,7 +109,7 @@ test('forceful password change blocks /status, /send-message, /logout until pass
         const changeRes = await app.request('/api/change-password', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-            body: JSON.stringify({ currentPassword: 'hisabdesk123', newPassword: 'new-strong-password' })
+            body: JSON.stringify({ currentPassword: 'hisabdesk123', newPassword: 'NewStrong@123' })
         })
         assert.equal(changeRes.status, 200)
         const changeBody = await changeRes.json()
@@ -116,7 +118,7 @@ test('forceful password change blocks /status, /send-message, /logout until pass
 
         // Stored password file must be scrypt hashed, not plaintext
         const savedJson = readFileSync('./.tmp-test-auth/admin_auth.json', 'utf-8')
-        assert.doesNotMatch(savedJson, /new-strong-password/)
+        assert.doesNotMatch(savedJson, /NewStrong@123/)
         assert.match(savedJson, /passwordHash/)
 
         // Old password fails, new password succeeds
@@ -130,7 +132,7 @@ test('forceful password change blocks /status, /send-message, /logout until pass
         const newLogin = await app.request('/api/login', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username: 'admin', password: 'new-strong-password' })
+            body: JSON.stringify({ username: 'admin', password: 'NewStrong@123' })
         })
         assert.equal(newLogin.status, 200)
         assert.equal((await newLogin.json()).mustChangePassword, false)
@@ -231,13 +233,21 @@ test('single-blob useD1AuthState minimizes API calls (1 GET, RAM key ops, deboun
     assert.ok(store.get('tenant-blob-1').keys.session['919999999999'])
 })
 
-test('createD1Client marks remote disabled on 403', async () => {
+test('createD1Client marks remote disabled on 403 and savePersistedAuthMeta falls back locally', async () => {
     const client = createD1Client(
         { D1_SYNC_URL: 'https://hisabdesk.com/api/wa-session' },
         async () => new Response('Forbidden', { status: 403 })
     )
     const auth = await useD1AuthState(client, 'disabled-session')
     assert.equal(auth.isRemoteDisabled(), true)
+
+    const saved = await savePersistedAuthMeta(
+        { passwordHash: 'h1', mustChangePassword: false },
+        { D1_SYNC_URL: 'https://hisabdesk.com/api/wa-session', AUTH_DIR: './.tmp-test-auth-403' },
+        async () => new Response('Forbidden', { status: 403 })
+    )
+    assert.equal(saved.storage, 'local-file-pending-activation')
+    rmSync('./.tmp-test-auth-403', { recursive: true, force: true })
 })
 
 test('whatsapp module exposes status and rejects send when disconnected', async () => {

@@ -26,20 +26,20 @@
     
     <div class="max-w-md w-full bg-white rounded-3xl shadow-2xl overflow-hidden border border-slate-200/90 transition-all my-4">
         
-        <!-- Header: Library Brand Name & Mascot -->
+        <!-- Header: Logo & Title -->
         <div class="bg-gradient-to-r from-navy via-[#0D3B73] to-navydark p-6 text-center text-white relative shadow-inner">
             <div class="flex items-center justify-center mb-3">
                 <div class="relative p-1 rounded-2xl bg-white/10 backdrop-blur-md border border-white/20 shadow-md">
                     <img 
                         src="/BrandLogo.png" 
-                        alt="Library Logo" 
+                        alt="Logo" 
                         class="h-16 w-16 object-contain rounded-xl"
                         onerror="this.onerror=null; this.src='/iconlogo.png';"
                     />
                 </div>
             </div>
 
-            <!-- Dynamic Library Brand Name -->
+            <!-- Dynamic Brand Name -->
             <h1 id="brandTitle" class="text-xl font-black tracking-tight text-white drop-shadow-sm">
                 {{APP_NAME}}
             </h1>
@@ -61,14 +61,8 @@
             </div>
         </div>
 
-        <!-- Footer: Designed & Developed by Jugaduji -->
-        <div class="bg-slate-50 px-6 py-3.5 border-t border-slate-100 flex items-center justify-between text-xs">
-            <div class="flex items-center gap-2">
-                <img src="/iconlogo.png" alt="Jugaduji" class="h-5 w-5 rounded-full object-cover shadow-xs border border-slate-200" />
-                <span class="text-[11px] font-medium text-slate-500">
-                    Designed & Developed by <strong class="text-slate-800 font-bold hover:text-navy transition">Jugaduji</strong>
-                </span>
-            </div>
+        <!-- Footer -->
+        <div class="bg-slate-50 px-6 py-3 border-t border-slate-100 flex items-center justify-end text-xs">
             <span class="text-[10px] text-slate-400 font-mono font-semibold">v2.0 Secure</span>
         </div>
     </div>
@@ -143,7 +137,7 @@
                 <form id="loginForm" onsubmit="handleLogin(event)" class="space-y-4">
                     <div class="text-center mb-4">
                         <h2 class="text-sm font-extrabold text-navy">Admin Login Required</h2>
-                        <p class="text-xs text-slate-500 mt-0.5">Please authenticate with your library admin credentials.</p>
+                        <p class="text-xs text-slate-500 mt-0.5">Please authenticate with your admin credentials.</p>
                     </div>
 
                     ${errHtml}
@@ -239,8 +233,8 @@
                     </div>
 
                     <div>
-                        <label class="block text-xs font-bold text-slate-700 mb-1">New Password (min 6 chars)</label>
-                        <input type="password" id="forceNewPass" required minlength="6" placeholder="Enter new strong password" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold bg-slate-50/50" />
+                        <label class="block text-xs font-bold text-slate-700 mb-1">New Password (min 8 chars, letter, number &amp; special char)</label>
+                        <input type="password" id="forceNewPass" required minlength="8" placeholder="e.g. Admin@123" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold bg-slate-50/50" />
                     </div>
 
                     <button type="submit" id="forcePassBtn" class="w-full py-3 rounded-xl bg-navy hover:bg-navydark text-gold font-bold text-xs shadow-md transition-all">
@@ -250,10 +244,18 @@
             `;
         }
 
+        function isStrongPassword(pw) {
+            return pw.length >= 8 && /[A-Za-z]/.test(pw) && /[0-9]/.test(pw) && /[^A-Za-z0-9]/.test(pw);
+        }
+
         async function handleForcePasswordChange(e, user) {
             e.preventDefault();
             const currentPassword = document.getElementById('forceCurrentPass').value;
             const newPassword = document.getElementById('forceNewPass').value;
+            if (!isStrongPassword(newPassword)) {
+                renderForcePasswordChange(user, 'Password must be min 8 chars with a letter, number, and special character.');
+                return;
+            }
             const token = getToken();
 
             try {
@@ -386,7 +388,7 @@
                                     onclick="activateWithHisabDesk()" 
                                     class="w-full py-2.5 rounded-xl bg-navy hover:bg-navydark text-gold font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-98"
                                 >
-                                    <span>Activate / Link with HisabDesk</span>
+                                    <span>Activate / Link Account</span>
                                 </button>
                                 <button 
                                     onclick="openChangePasswordModal()" 
@@ -416,7 +418,7 @@
                             </div>
                             <p class="text-[11px] text-slate-400 font-medium">QR updates automatically. Scan within 20 seconds.</p>
                             <div class="flex items-center justify-center gap-3 pt-1">
-                                <button onclick="activateWithHisabDesk()" class="px-3 py-1.5 rounded-lg bg-navy text-gold text-xs font-bold">Activate with HisabDesk</button>
+                                <button onclick="activateWithHisabDesk()" class="px-3 py-1.5 rounded-lg bg-navy text-gold text-xs font-bold">Activate Account</button>
                                 <button onclick="openChangePasswordModal()" class="text-xs font-bold text-navy underline">Change Password</button>
                             </div>
                         </div>
@@ -436,7 +438,7 @@
         }
 
         async function confirmLogoutDevice() {
-            const confirmed = confirm('⚠️ Are you sure you want to unlink and logout this library WhatsApp device?\n\nAutomated attendance check-in/out alerts will stop until you scan the QR code again.');
+            const confirmed = confirm('⚠️ Are you sure you want to unlink and logout this WhatsApp device?\n\nAutomated alerts will stop until you scan the QR code again.');
             if (!confirmed) return;
 
             const token = getToken();
@@ -472,8 +474,12 @@
         async function openChangePasswordModal() {
             const currentPassword = prompt('Enter current admin password:');
             if (!currentPassword) return;
-            const newPassword = prompt('Enter new admin password (min 6 characters):');
+            const newPassword = prompt('Enter new password (min 8 chars, letter, number & special char):');
             if (!newPassword) return;
+            if (!isStrongPassword(newPassword)) {
+                alert('Password must be min 8 chars with at least 1 letter, 1 number, and 1 special character.');
+                return;
+            }
 
             const token = getToken();
             try {
